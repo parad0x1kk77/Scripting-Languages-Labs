@@ -4,6 +4,7 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 GROUPS = ("group-1", "group-2", "group-3", "group-4")
 MISSING_Y = frozenset({"", "—"})
@@ -145,3 +146,38 @@ def numpy_summary(clean: pd.DataFrame) -> dict[str, float | None]:
     if not (np.isfinite(mean_y) and np.isfinite(std_y)):
         raise AnalysisError("середнє або стандартне відхилення не є скінченним")
     return {"mean_y": mean_y, "std_y": std_y}
+
+
+def correlation(data: pd.DataFrame) -> dict[str, int | float | str | None]:
+    """Коефіцієнт Пірсона для повних пар x та y"""
+    complete = data["x"].notna() & data["y"].notna()
+    pairs = data.loc[complete, ["x", "y"]]
+    count = len(pairs)
+    if count < 3:
+        return {"pairs": count, "r": None, "status": "insufficient_data"}
+    if pairs["x"].nunique() == 1 or pairs["y"].nunique() == 1:
+        return {"pairs": count, "r": None, "status": "constant_input"}
+
+    r = float(stats.pearsonr(pairs["x"], pairs["y"]).statistic)
+    if not np.isfinite(r):
+        raise AnalysisError("коефіцієнт кореляції не є скінченним")
+    return {"pairs": count, "r": r, "status": "ok"}
+
+
+def correlation_report(clean: pd.DataFrame) -> dict[str, dict]:
+    """Кореляція для всього набору та кожної групи"""
+    by_group = {str(name): correlation(part) for name, part in clean.groupby("group")}
+    return {"overall": correlation(clean), "by_group": by_group}
+
+
+def build_summary(
+    variant: int, threshold: float, result: CleaningResult
+) -> dict[str, object]:
+    """Збирає дані для summary.json"""
+    return {
+        "variant": int(variant),
+        "threshold": threshold,
+        "quality": {key: int(value) for key, value in result.quality.items()},
+        "numpy_summary": numpy_summary(result.clean),
+        "correlation": correlation_report(result.clean),
+    }
