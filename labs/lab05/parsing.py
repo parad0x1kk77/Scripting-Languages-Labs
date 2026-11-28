@@ -74,6 +74,6 @@ def load_raw(input_dir: Path) -> pd.DataFrame:
     """Читає сторінки варіанта та повертає первинну таблицю"""
     records: list[dict[str, str | int]] = []
     for name in PAGE_FILES:
-        html = (Path(input_dir) / name).read_text(encoding="utf-8")
+        html = read_page(Path(input_dir) / name)
         records.extend(parse_page(html, name))
     return pd.DataFrame(records, columns=RAW_COLUMNS)
