@@ -17,6 +17,15 @@ CLEAN_COLUMNS = [
     "x",
     "y",
 ]
+SUMMARY_COLUMNS = [
+    "group",
+    "rows",
+    "known_y",
+    "missing_y",
+    "mean_y",
+    "median_y",
+    "above_count",
+]
 
 
 class AnalysisError(ValueError):
@@ -102,3 +111,37 @@ def clean_data(raw: pd.DataFrame) -> CleaningResult:
         raise AnalysisError("кількість рядків після очищення не збігається")
 
     return CleaningResult(clean, rejected.reset_index(drop=True), quality)
+
+
+def group_summary(clean: pd.DataFrame, threshold: float) -> pd.DataFrame:
+    """Будує зведення по групах"""
+    summary = (
+        clean.assign(above=clean["y"] >= threshold)
+        .groupby("group")
+        .agg(
+            rows=("y", "size"),
+            known_y=("y", "count"),
+            mean_y=("y", "mean"),
+            median_y=("y", "median"),
+            above_count=("above", "sum"),
+        )
+        .reset_index()
+        .sort_values("group")
+    )
+    summary["missing_y"] = summary["rows"] - summary["known_y"]
+    return summary[SUMMARY_COLUMNS].reset_index(drop=True)
+
+
+def numpy_summary(clean: pd.DataFrame) -> dict[str, float | None]:
+    """Середнє та стандартне відхилення відомих y"""
+    values = clean["y"].dropna().to_numpy(dtype=float)
+    if values.size == 0:
+        return {"mean_y": None, "std_y": None}
+    if not np.all(np.isfinite(values)):
+        raise AnalysisError("масив y містить нескінченні значення")
+
+    mean_y = float(np.mean(values))
+    std_y = float(np.std(values, ddof=0))
+    if not (np.isfinite(mean_y) and np.isfinite(std_y)):
+        raise AnalysisError("середнє або стандартне відхилення не є скінченним")
+    return {"mean_y": mean_y, "std_y": std_y}
